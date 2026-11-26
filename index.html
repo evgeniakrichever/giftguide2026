@@ -365,7 +365,7 @@ const paint=()=>{if(!db||cur===null){rsv.hidden=true;return}rsv.hidden=false;
  const g=gifts[cur],rv=res[g.id],mine=rv&&me&&rv.by===me;rmsg.className='rmsg';rbtn.disabled=busy;
  if(mine){rbtn.hidden=false;rbtn.textContent='Release this gift';rmsg.textContent='You’re giving this one. Everyone else now sees it as reserved.';rmsg.className='rmsg ok'}
  else if(rv){rbtn.hidden=true;rmsg.textContent='A friend has already reserved this one.'}
- else if(canWrite===false||!me){rbtn.hidden=true;rmsg.textContent='To reserve gifts, ask Zhenya to invite you to this page.'}
+ else if(canWrite===false||!me){rbtn.hidden=true;rmsg.textContent='Reserving isn’t available right now. Please try again in a moment.'}
  else{rbtn.hidden=false;rbtn.textContent='I’ll give this one';rmsg.textContent='No names are shown. It will simply appear as reserved to everyone else.'}};
 rbtn.addEventListener('click',async()=>{if(!db||cur===null||busy)return;const g=gifts[cur],ref=db.doc('reservations/'+g.id),rv=res[g.id];busy=true;paint();
  try{if(rv&&rv.by===me){await ref.delete();delete res[g.id]}
@@ -373,7 +373,19 @@ rbtn.addEventListener('click',async()=>{if(!db||cur===null||busy)return;const g=
    else{await ref.set({by:me,at:Date.now()});res[g.id]={by:me};const r=rbtn.getBoundingClientRect();swirl(r.left+r.width/2,r.top,70)}}}
  catch(e){if(e&&e.code==='invalid_argument')canWrite=false;else{rmsg.textContent='That didn’t go through. Please try again in a moment.';busy=false;rbtn.disabled=false;return}}
  busy=false;render();paint()});
-(async()=>{try{if(!window.claude||!claude.use)return;const u=await claude.use('user');const d=await claude.use('db');if(!d)return;db=d;
+// outside claude.ai (e.g. GitHub Pages): reservations live in Firebase, with anonymous sign-in per browser
+const FB={apiKey:"AIzaSyD8tkkz8nEdMmE_QRTo63IEVJZJNtsVxMA",authDomain:"giftguide2026.firebaseapp.com",databaseURL:"https://giftguide2026-default-rtdb.europe-west1.firebasedatabase.app",projectId:"giftguide2026",storageBucket:"giftguide2026.firebasestorage.app",messagingSenderId:"501170314757",appId:"1:501170314757:web:fd6dbd418816478723c66c"};
+const V='https://www.gstatic.com/firebasejs/10.14.1/';
+const useFirebase=async()=>{
+ const [{initializeApp},{getDatabase,ref,get,set,remove,onValue},{getAuth,signInAnonymously,onAuthStateChanged}]=await Promise.all([import(V+'firebase-app.js'),import(V+'firebase-database.js'),import(V+'firebase-auth.js')]);
+ const app=initializeApp(FB),d=getDatabase(app),auth=getAuth(app);
+ db={doc:p=>({get:async()=>{const sn=await get(ref(d,p));return {exists:sn.exists(),data:()=>sn.val()}},set:v=>set(ref(d,p),v),delete:()=>remove(ref(d,p))}),
+  collection:p=>({onSnapshot:(cb,err)=>onValue(ref(d,p),sn=>{const v=sn.val()||{};cb({docs:Object.keys(v).map(k=>({id:k,exists:true,data:()=>v[k]}))})},err)})};
+ db.collection('reservations').onSnapshot(sn=>{const n={};sn.docs.forEach(x=>{n[x.id]=x.data()});res=n;render();paint()},()=>{});
+ onAuthStateChanged(auth,u=>{if(u){me=u.uid;canWrite=true;paint()}});
+ try{await signInAnonymously(auth)}catch(e){canWrite=false;paint()}
+ paint()};
+(async()=>{try{if(!window.claude||!claude.use){await useFirebase();return}const u=await claude.use('user');const d=await claude.use('db');if(!d)return;db=d;
  if(u){me=await u.id();canWrite=await u.can('data.write')}
  db.collection('reservations').onSnapshot(sn=>{const n={};sn.docs.forEach(x=>{if(x.exists)n[x.id]=x.data()});res=n;render();paint()},()=>{});
  paint()}catch(e){}})();
